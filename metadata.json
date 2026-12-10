@@ -1,0 +1,6 @@
+{
+  "name": "ARUL JOTHI AUTO CONSULTING — RTO & Tax Management",
+  "description": "Production-grade RTO vehicle document tracking, quarterly tax management, bulk import, and customer service portal for ARUL JOTHI AUTO CONSULTING.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

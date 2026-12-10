@@ -1,0 +1,362 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Primitive Definitions
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'aruljothiautoconsulting@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function hasCustomerEditPermission() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.canEditOwn == true;
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'phone', 'username', 'role', 'canEditOwn', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'name', 'phone', 'username', 'role', 'canEditOwn', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 150 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.phone is string && data.phone.size() <= 20 &&
+        data.username is string && data.username.size() <= 60 &&
+        data.role in ['admin', 'customer'] &&
+        data.canEditOwn is bool &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'name', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 150 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['name', 'phone', 'email', 'username', 'linkedUid', 'address', 'canEditRecords', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'phone', 'email', 'username', 'linkedUid', 'address', 'canEditRecords', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20 &&
+        data.email is string && data.email.size() <= 150 &&
+        data.username is string && data.username.size() <= 60 &&
+        data.linkedUid is string && data.linkedUid.size() <= 128 &&
+        data.address is string && data.address.size() <= 250 &&
+        data.canEditRecords is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVehicle(data) {
+      return data.keys().hasAll(['vehicleNumber', 'ownerName', 'phoneNumber', 'customerId', 'customerUid', 'customerEmail', 'vehicleType', 'fcDate', 'insuranceDate', 'permitDate', 'nationalPermitDate', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['vehicleNumber', 'ownerName', 'phoneNumber', 'customerId', 'customerUid', 'customerEmail', 'vehicleType', 'fcDate', 'insuranceDate', 'permitDate', 'nationalPermitDate', 'createdAt', 'updatedAt']) &&
+        data.vehicleNumber is string && data.vehicleNumber.size() >= 4 && data.vehicleNumber.size() <= 20 && data.vehicleNumber.matches('^[A-Z0-9\\-]+$') &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+        data.phoneNumber is string && data.phoneNumber.size() >= 7 && data.phoneNumber.size() <= 20 &&
+        data.customerId is string && data.customerId.size() <= 128 &&
+        data.customerUid is string && data.customerUid.size() <= 128 &&
+        data.customerEmail is string && data.customerEmail.size() <= 150 &&
+        data.vehicleType is string && data.vehicleType.size() <= 60 &&
+        data.fcDate is string && data.fcDate.size() <= 10 &&
+        data.insuranceDate is string && data.insuranceDate.size() <= 10 &&
+        data.permitDate is string && data.permitDate.size() <= 10 &&
+        data.nationalPermitDate is string && data.nationalPermitDate.size() <= 10 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVehicleNumberIndex(data) {
+      return data.keys().hasAll(['vehicleId', 'vehicleNumber', 'createdAt']) &&
+        data.keys().hasOnly(['vehicleId', 'vehicleNumber', 'createdAt']) &&
+        isValidId(data.vehicleId) &&
+        data.vehicleNumber is string && data.vehicleNumber.size() >= 4 && data.vehicleNumber.size() <= 20 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTaxRecord(data) {
+      return data.keys().hasAll(['vehicleId', 'vehicleNumber', 'customerUid', 'customerEmail', 'financialYear', 'quarter', 'taxTypeLabel', 'taxAmount', 'gtAmount', 'inDate', 'paidDate', 'paymentStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['vehicleId', 'vehicleNumber', 'customerUid', 'customerEmail', 'financialYear', 'quarter', 'taxTypeLabel', 'taxAmount', 'gtAmount', 'inDate', 'paidDate', 'paymentStatus', 'createdAt', 'updatedAt']) &&
+        isValidId(data.vehicleId) &&
+        data.vehicleNumber is string && data.vehicleNumber.size() >= 4 && data.vehicleNumber.size() <= 20 &&
+        data.customerUid is string && data.customerUid.size() <= 128 &&
+        data.customerEmail is string && data.customerEmail.size() <= 150 &&
+        data.financialYear is string && data.financialYear.size() == 9 && data.financialYear.matches('^\\d{4}-\\d{4}$') &&
+        data.quarter in ['Q1', 'Q2', 'Q3', 'Q4'] &&
+        data.taxTypeLabel is string && data.taxTypeLabel.size() >= 2 && data.taxTypeLabel.size() <= 40 &&
+        (data.taxAmount is int || data.taxAmount is float) && data.taxAmount >= 0 &&
+        (data.gtAmount is int || data.gtAmount is float) && data.gtAmount >= 0 &&
+        data.inDate is string && data.inDate.size() <= 10 &&
+        data.paidDate is string && data.paidDate.size() <= 10 &&
+        data.paymentStatus in ['Paid', 'Pending'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidServiceRequest(data) {
+      return data.keys().hasAll(['customerId', 'customerUid', 'customerName', 'vehicleId', 'vehicleNumber', 'serviceType', 'description', 'requestDate', 'contactNumber', 'status', 'adminNotes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['customerId', 'customerUid', 'customerName', 'vehicleId', 'vehicleNumber', 'serviceType', 'description', 'requestDate', 'contactNumber', 'status', 'adminNotes', 'createdAt', 'updatedAt']) &&
+        data.customerId is string && data.customerId.size() <= 128 &&
+        isValidId(data.customerUid) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+        isValidId(data.vehicleId) &&
+        data.vehicleNumber is string && data.vehicleNumber.size() >= 4 && data.vehicleNumber.size() <= 20 &&
+        data.serviceType in ['FC Renewal', 'Insurance Renewal', 'Permit Renewal', 'National Permit Renewal', 'Tax Payment', 'Other RTO Services'] &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 1000 &&
+        data.requestDate is string && data.requestDate.size() <= 10 &&
+        data.contactNumber is string && data.contactNumber.size() >= 7 && data.contactNumber.size() <= 20 &&
+        data.status in ['Pending', 'In Progress', 'Completed', 'Rejected'] &&
+        data.adminNotes is string && data.adminNotes.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'action', 'entityType', 'entityId', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'entityType', 'entityId', 'summary', 'createdAt']) &&
+        isValidId(data.actorUid) &&
+        data.actorEmail is string && data.actorEmail.size() <= 150 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 60 &&
+        data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 40 &&
+        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAgencySettings(data) {
+      return data.keys().hasAll(['businessName', 'subtitle', 'defaultFinancialYear', 'expiryWarningDays', 'officePhone', 'officeEmail', 'officeAddress', 'updatedAt']) &&
+        data.keys().hasOnly(['businessName', 'subtitle', 'defaultFinancialYear', 'expiryWarningDays', 'officePhone', 'officeEmail', 'officeAddress', 'updatedAt']) &&
+        data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120 &&
+        data.subtitle is string && data.subtitle.size() >= 1 && data.subtitle.size() <= 120 &&
+        data.defaultFinancialYear is string && data.defaultFinancialYear.size() == 9 && data.defaultFinancialYear.matches('^\\d{4}-\\d{4}$') &&
+        (data.expiryWarningDays is int || data.expiryWarningDays is float) && data.expiryWarningDays >= 1 && data.expiryWarningDays <= 365 &&
+        data.officePhone is string && data.officePhone.size() <= 30 &&
+        data.officeEmail is string && data.officeEmail.size() <= 150 &&
+        data.officeAddress is string && data.officeAddress.size() <= 250 &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+    match /test/{docId} {
+      allow get: if isValidId(docId);
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isVerifiedUser() && isValidUser(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || (incoming().role == 'customer' && incoming().canEditOwn == false));
+      allow update: if isValidId(userId) && isVerifiedUser() && isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().canEditOwn == existing().canEditOwn &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'username', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isAdmin() && isValidAdminRole(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(userId) && isAdmin() && isValidAdminRole(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && (
+        isAdmin() || (
+          isVerifiedUser() && (
+            existing().linkedUid == request.auth.uid ||
+            (existing().email != '' && existing().email == request.auth.token.email)
+          )
+        )
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && (
+          resource.data.linkedUid == request.auth.uid ||
+          resource.data.email == request.auth.token.email
+        )
+      );
+      allow create: if isValidId(customerId) && isAdmin() && isValidCustomer(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(customerId) && isVerifiedUser() && isValidCustomer(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().email != '' &&
+            existing().email == request.auth.token.email &&
+            existing().linkedUid == '' &&
+            incoming().linkedUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(customerId) && isAdmin();
+    }
+
+    match /vehicles/{vehicleId} {
+      allow get: if isValidId(vehicleId) && (
+        isAdmin() || (
+          isVerifiedUser() && (
+            existing().customerUid == request.auth.uid ||
+            (existing().customerEmail != '' && existing().customerEmail == request.auth.token.email)
+          )
+        )
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && (
+          resource.data.customerUid == request.auth.uid ||
+          resource.data.customerEmail == request.auth.token.email
+        )
+      );
+      allow create: if isValidId(vehicleId) && isAdmin() && isValidVehicle(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(vehicleId) && isVerifiedUser() && isValidVehicle(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            (existing().customerUid == request.auth.uid ||
+             (existing().customerEmail != '' && existing().customerEmail == request.auth.token.email)) &&
+            hasCustomerEditPermission() &&
+            incoming().customerId == existing().customerId &&
+            incoming().customerUid == existing().customerUid &&
+            incoming().customerEmail == existing().customerEmail &&
+            incoming().vehicleNumber == existing().vehicleNumber &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerName', 'phoneNumber', 'vehicleType',
+              'fcDate', 'insuranceDate', 'permitDate', 'nationalPermitDate', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(vehicleId) && isAdmin();
+    }
+
+    match /vehicle_numbers/{vehicleNumber} {
+      allow get: if isValidId(vehicleNumber) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(vehicleNumber) && isAdmin() && isValidVehicleNumberIndex(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(vehicleNumber) && isAdmin() && isValidVehicleNumberIndex(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(vehicleNumber) && isAdmin();
+    }
+
+    match /tax_records/{taxId} {
+      allow get: if isValidId(taxId) && (
+        isAdmin() || (
+          isVerifiedUser() && (
+            existing().customerUid == request.auth.uid ||
+            (existing().customerEmail != '' && existing().customerEmail == request.auth.token.email)
+          )
+        )
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && (
+          resource.data.customerUid == request.auth.uid ||
+          resource.data.customerEmail == request.auth.token.email
+        )
+      );
+      allow create: if isValidId(taxId) && isAdmin() && isValidTaxRecord(incoming()) &&
+        exists(/databases/$(database)/documents/vehicles/$(incoming().vehicleId)) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(taxId) && isAdmin() && isValidTaxRecord(incoming()) &&
+        incoming().vehicleId == existing().vehicleId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(taxId) && isAdmin();
+    }
+
+    match /service_requests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isAdmin() || (isVerifiedUser() && existing().customerUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && resource.data.customerUid == request.auth.uid
+      );
+      allow create: if isValidId(requestId) && isVerifiedUser() && isValidServiceRequest(incoming()) &&
+        exists(/databases/$(database)/documents/vehicles/$(incoming().vehicleId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            incoming().customerUid == request.auth.uid &&
+            incoming().status == 'Pending' &&
+            incoming().adminNotes == '' && (
+              get(/databases/$(database)/documents/vehicles/$(incoming().vehicleId)).data.customerUid == request.auth.uid ||
+              (get(/databases/$(database)/documents/vehicles/$(incoming().vehicleId)).data.customerEmail != '' &&
+               get(/databases/$(database)/documents/vehicles/$(incoming().vehicleId)).data.customerEmail == request.auth.token.email)
+            )
+          )
+        );
+      allow update: if isValidId(requestId) && isAdmin() && isValidServiceRequest(incoming()) &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().vehicleId == existing().vehicleId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    match /audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidAuditLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(settingId) && isAdmin() && isValidAgencySettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}
